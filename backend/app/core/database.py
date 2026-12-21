@@ -11,8 +11,8 @@ from app.core.config import settings
 def _get_database_url() -> str:
     """
     Normalise the DATABASE_URL so SQLAlchemy always gets the right async driver.
-    - Render (and most cloud providers) supply  postgres://...  or  postgresql://...
-      We remap those to  postgresql+asyncpg://  for async support.
+    - Managed PostgreSQL providers (AWS RDS, etc.) supply postgres://... or postgresql://...
+      We remap those to postgresql+asyncpg:// for async support.
     - Local SQLite URLs are left untouched.
     """
     url = settings.DATABASE_URL

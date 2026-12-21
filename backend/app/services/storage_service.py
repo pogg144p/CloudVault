@@ -50,7 +50,7 @@ class StorageService(ABC):
 
     @abstractmethod
     def generate_presigned_download_url(
-        self, storage_key: str, expires_in: int = 900
+        self, storage_key: str, expires_in: int = 900, filename: str | None = None
     ) -> str:
         """Generates a pre-signed URL for direct client download (GET)."""
         pass
@@ -105,16 +105,22 @@ class LocalStorageService(StorageService):
         return f"{settings.API_V1_STR}/files/upload"
 
     def generate_presigned_download_url(
-        self, storage_key: str, expires_in: int = 900
+        self, storage_key: str, expires_in: int = 900, filename: str | None = None
     ) -> str:
         return f"{settings.API_V1_STR}/files/raw/{storage_key}"
 
 
 class S3StorageService(StorageService):
-    """Universal S3-compatible cloud storage driver (Supabase, AWS S3, Cloudflare R2, MinIO)."""
+    """Universal S3-compatible cloud storage driver (AWS S3 with IAM Role or keys, MinIO, Cloudflare R2)."""
 
     def __init__(self):
-        endpoint = settings.S3_ENDPOINT_URL.strip()
+        endpoint = (settings.S3_ENDPOINT_URL or "").strip()
+        if not endpoint:
+            endpoint = f"https://s3.{settings.S3_REGION}.amazonaws.com"
+        elif endpoint.rstrip("/") == "https://s3.amazonaws.com" and settings.S3_REGION:
+            # Prefer regional AWS S3 endpoint to avoid 307 redirects on presigned browser PUTs
+            endpoint = f"https://s3.{settings.S3_REGION}.amazonaws.com"
+
         path_prefix = ""
         if endpoint.startswith("http://") or endpoint.startswith("https://"):
             parsed = urlparse(endpoint)
@@ -126,13 +132,23 @@ class S3StorageService(StorageService):
             self.secure = settings.S3_SECURE
 
         self.bucket = settings.S3_BUCKET_NAME
-        self.client = Minio(
-            endpoint=self.endpoint,
-            access_key=settings.S3_ACCESS_KEY,
-            secret_key=settings.S3_SECRET_KEY,
-            secure=self.secure,
-            region=settings.S3_REGION,
-        )
+        if settings.S3_ACCESS_KEY and settings.S3_SECRET_KEY:
+            self.client = Minio(
+                endpoint=self.endpoint,
+                access_key=settings.S3_ACCESS_KEY,
+                secret_key=settings.S3_SECRET_KEY,
+                secure=self.secure,
+                region=settings.S3_REGION,
+            )
+        else:
+            from minio.credentials import IamAwsProvider
+
+            self.client = Minio(
+                endpoint=self.endpoint,
+                credentials=IamAwsProvider(),
+                secure=self.secure,
+                region=settings.S3_REGION,
+            )
 
         # Support sub-paths for services like Supabase Storage (/storage/v1/s3)
         if path_prefix:
@@ -251,12 +267,19 @@ class S3StorageService(StorageService):
         )
 
     def generate_presigned_download_url(
-        self, storage_key: str, expires_in: int = 900
+        self, storage_key: str, expires_in: int = 900, filename: str | None = None
     ) -> str:
+        response_headers = None
+        if filename:
+            safe_name = filename.replace('"', "")
+            response_headers = {
+                "response-content-disposition": f'attachment; filename="{safe_name}"'
+            }
         return self.client.presigned_get_object(
             bucket_name=self.bucket,
             object_name=storage_key,
             expires=timedelta(seconds=expires_in),
+            response_headers=response_headers,
         )
 
 

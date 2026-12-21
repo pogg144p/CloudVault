@@ -38,6 +38,7 @@ const NAV_SECTIONS = [
       { id: 'favorites',  label: 'Favorites',   icon: Heart },
       { id: 'shared',     label: 'Shared',      icon: Share2 },
       { id: 'trash',      label: 'Trash',       icon: Trash2 },
+      { id: 'cloud_ops',  label: 'AWS Cloud Ops', icon: Cloud },
     ],
   },
   {

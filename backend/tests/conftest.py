@@ -1,5 +1,12 @@
 import asyncio
+import os
 from typing import AsyncGenerator
+
+# Force isolated local test defaults regardless of local .env
+os.environ["STORAGE_BACKEND"] = "local"
+os.environ["DEFAULT_STORAGE_QUOTA_BYTES"] = str(10 * 1024 * 1024 * 1024)
+os.environ["ENVIRONMENT"] = "test"
+
 import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine

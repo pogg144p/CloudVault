@@ -1,0 +1,6 @@
+aws_region        = "us-east-1"
+environment       = "prod"
+enable_eks        = false
+ec2_instance_type = "t3.micro"
+db_instance_class = "db.t3.micro"
+github_repo_url   = "https://github.com/pogg144p/CloudVault.git"

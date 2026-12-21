@@ -63,3 +63,12 @@ pnpm-debug.log*
 # OS files
 .DS_Store
 Thumbs.db
+
+# Terraform & AWS Deployment State / Secrets
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!terraform.tfvars.example
+.env.aws
+infra/lambda/*.zip

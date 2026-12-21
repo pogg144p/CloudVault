@@ -41,8 +41,9 @@ export const SystemHealthView: React.FC = () => {
   const [actionLoading, setActionLoading] = useState<string | null>(null);
 
   // Custom URL Probe State
-  const [customUrl, setCustomUrl] = useState('https://cloudvault-backend-cazy.onrender.com/health');
-  const [probeTimeout, setProbeTimeout] = useState(25);
+  const defaultOrigin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:8000';
+  const [customUrl, setCustomUrl] = useState(`${defaultOrigin}/health`);
+  const [probeTimeout, setProbeTimeout] = useState(15);
   const [probeLoading, setProbeLoading] = useState(false);
   const [probeResult, setProbeResult] = useState<TargetProbeResult | null>(null);
 
@@ -52,7 +53,7 @@ export const SystemHealthView: React.FC = () => {
   >([
     {
       timestamp: new Date().toLocaleTimeString(),
-      message: 'Unified Observability Engine initialized. Monitoring Cloud Fleet (Render) and Localhost.',
+      message: 'Unified Observability Engine initialized. Monitoring AWS Cloud Fleet and Localhost.',
       type: 'info',
     },
   ]);
@@ -86,14 +87,14 @@ export const SystemHealthView: React.FC = () => {
     }
   };
 
-  // Probe the entire fleet (Render Cloud + Localhost)
+  // Probe the entire fleet (AWS Cloud + Localhost)
   const fetchFleet = async (isManual = false) => {
     if (isManual) setFleetLoading(true);
     try {
       const targets = await systemService.getFleet();
       setFleetTargets(targets);
       if (isManual) {
-        appendLog(`Fleet probe completed across ${targets.length} targets (Render Cloud & Localhost).`, 'success');
+        appendLog(`Fleet probe completed across ${targets.length} targets (AWS Cloud & Localhost).`, 'success');
       }
     } catch (err: any) {
       appendLog(`Fleet probe failed: ${err?.message || 'Error'}`, 'error');
@@ -127,7 +128,7 @@ export const SystemHealthView: React.FC = () => {
       if (res.status === 'healthy') {
         appendLog(`[PROBE 200 OK] ${res.url} responded in ${res.latency_ms}ms (${res.is_cold_start ? '❄️ Cold-start wake-up' : '⚡ Warm response'})`, 'success');
       } else if (res.status === 'sleeping') {
-        appendLog(`[PROBE SLEEPING] ${res.url} timed out. Render free tier service is asleep. Waking it up...`, 'warn');
+        appendLog(`[PROBE TIMEOUT] ${res.url} timed out. Target instance may be warming up.`, 'warn');
       } else {
         appendLog(`[PROBE ${res.status_code || 'ERR'}] ${res.url} returned: ${res.error || res.status}`, 'error');
       }
@@ -238,7 +239,7 @@ export const SystemHealthView: React.FC = () => {
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 flex flex-wrap items-center gap-2">
                 <span>
-                  Monitoring: <strong className="text-indigo-600 dark:text-indigo-400">Render Cloud + Localhost</strong>
+                  Monitoring: <strong className="text-indigo-600 dark:text-indigo-400">AWS Cloud + Localhost</strong>
                 </span>
                 <span>•</span>
                 <span>
@@ -315,19 +316,19 @@ export const SystemHealthView: React.FC = () => {
         </div>
       </div>
 
-      {/* ── TAB 1: FLEET OVERVIEW & RENDER CLOUD SITES ── */}
+      {/* ── TAB 1: FLEET OVERVIEW & AWS CLOUD SITES ── */}
       {activeTab === 'fleet' && (
         <div className="space-y-6">
-          {/* ☁️ Section 1: Render Cloud Production */}
+          {/* ☁️ Section 1: AWS Cloud Production */}
           <div>
             <div className="flex items-center justify-between mb-3">
               <div className="flex items-center gap-2">
                 <div className="w-2.5 h-2.5 rounded-full bg-emerald-500"></div>
                 <h2 className="text-sm font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
-                  Render Cloud Production Deployments
+                  AWS Cloud Production Deployments
                 </h2>
               </div>
-              <span className="text-xs text-slate-400">Live SSL Probes over Public Internet</span>
+              <span className="text-xs text-slate-400">Live SSL Probes over CloudFront & EC2</span>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -628,7 +629,7 @@ export const SystemHealthView: React.FC = () => {
               Live Site Probe & Cold-Start Awakener
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mb-5">
-              Probe any remote Render site or public URL to measure TTFB latency, check SSL certificates, or wake up a sleeping free-tier instance.
+              Probe your AWS CloudFront / EC2 deployment or any public URL to measure TTFB latency and verify TLS status.
             </p>
 
             <div className="flex flex-col sm:flex-row items-center gap-3">
@@ -637,7 +638,7 @@ export const SystemHealthView: React.FC = () => {
                   type="text"
                   value={customUrl}
                   onChange={(e) => setCustomUrl(e.target.value)}
-                  placeholder="https://cloudvault-backend-cazy.onrender.com/health"
+                  placeholder={`${defaultOrigin}/health`}
                   className="w-full px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 />
               </div>
@@ -649,7 +650,7 @@ export const SystemHealthView: React.FC = () => {
                   className="px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-200 text-xs font-semibold focus:outline-none"
                 >
                   <option value={10}>Timeout: 10s</option>
-                  <option value={25}>Timeout: 25s (Render wake-up)</option>
+                  <option value={25}>Timeout: 25s (Extended probe)</option>
                   <option value={40}>Timeout: 40s (Cold start boot)</option>
                 </select>
 
@@ -669,30 +670,32 @@ export const SystemHealthView: React.FC = () => {
               <span className="text-slate-400 text-[11px]">Quick Presets:</span>
               <button
                 onClick={() => {
-                  setCustomUrl('https://cloudvault-backend-cazy.onrender.com/health');
-                  handleProbeCustom('https://cloudvault-backend-cazy.onrender.com/health', 30);
+                  const target = `${defaultOrigin}/health`;
+                  setCustomUrl(target);
+                  handleProbeCustom(target, 15);
                 }}
                 className="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-400 font-semibold"
               >
-                Render Backend
+                AWS Backend /health
               </button>
               <button
                 onClick={() => {
-                  setCustomUrl('https://cloudvault-backend-cazy.onrender.com/metrics');
-                  handleProbeCustom('https://cloudvault-backend-cazy.onrender.com/metrics', 30);
+                  const target = `${defaultOrigin}/metrics`;
+                  setCustomUrl(target);
+                  handleProbeCustom(target, 15);
                 }}
                 className="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-400 font-semibold"
               >
-                Render Prometheus /metrics
+                Prometheus /metrics
               </button>
               <button
                 onClick={() => {
-                  setCustomUrl('https://cloudvault-frontend-z0wb.onrender.com');
-                  handleProbeCustom('https://cloudvault-frontend-z0wb.onrender.com', 20);
+                  setCustomUrl(defaultOrigin);
+                  handleProbeCustom(defaultOrigin, 15);
                 }}
                 className="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-400 font-semibold"
               >
-                Render Frontend
+                AWS CloudFront SPA
               </button>
             </div>
 

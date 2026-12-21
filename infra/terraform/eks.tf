@@ -1,7 +1,8 @@
-# ─── Amazon EKS Managed Kubernetes Cluster ───
+# ─── Amazon EKS Managed Kubernetes Cluster (Optional: enable_eks = true) ───
 
 resource "aws_iam_role" "eks_cluster" {
-  name = "cloudvault-${var.environment}-eks-cluster-role"
+  count = var.enable_eks ? 1 : 0
+  name  = "cloudvault-${var.environment}-eks-cluster-role"
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
@@ -16,13 +17,15 @@ resource "aws_iam_role" "eks_cluster" {
 }
 
 resource "aws_iam_role_policy_attachment" "eks_cluster_policy" {
+  count      = var.enable_eks ? 1 : 0
   policy_arn = "arn:aws:iam::aws:policy/AmazonEKSClusterPolicy"
-  role       = aws_iam_role.eks_cluster.name
+  role       = aws_iam_role.eks_cluster[0].name
 }
 
 resource "aws_eks_cluster" "main" {
+  count    = var.enable_eks ? 1 : 0
   name     = "cloudvault-${var.environment}-cluster"
-  role_arn = aws_iam_role.eks_cluster.arn
+  role_arn = aws_iam_role.eks_cluster[0].arn
   version  = var.eks_cluster_version
 
   vpc_config {
@@ -34,9 +37,9 @@ resource "aws_eks_cluster" "main" {
   depends_on = [aws_iam_role_policy_attachment.eks_cluster_policy]
 }
 
-# IAM Role for Managed Worker Nodes
 resource "aws_iam_role" "eks_nodes" {
-  name = "cloudvault-${var.environment}-eks-node-role"
+  count = var.enable_eks ? 1 : 0
+  name  = "cloudvault-${var.environment}-eks-node-role"
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
@@ -51,25 +54,28 @@ resource "aws_iam_role" "eks_nodes" {
 }
 
 resource "aws_iam_role_policy_attachment" "node_AmazonEKSWorkerNodePolicy" {
+  count      = var.enable_eks ? 1 : 0
   policy_arn = "arn:aws:iam::aws:policy/AmazonEKSWorkerNodePolicy"
-  role       = aws_iam_role.eks_nodes.name
+  role       = aws_iam_role.eks_nodes[0].name
 }
 
 resource "aws_iam_role_policy_attachment" "node_AmazonEKS_CNI_Policy" {
+  count      = var.enable_eks ? 1 : 0
   policy_arn = "arn:aws:iam::aws:policy/AmazonEKS_CNI_Policy"
-  role       = aws_iam_role.eks_nodes.name
+  role       = aws_iam_role.eks_nodes[0].name
 }
 
 resource "aws_iam_role_policy_attachment" "node_AmazonEC2ContainerRegistryReadOnly" {
+  count      = var.enable_eks ? 1 : 0
   policy_arn = "arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryReadOnly"
-  role       = aws_iam_role.eks_nodes.name
+  role       = aws_iam_role.eks_nodes[0].name
 }
 
-# Managed Node Group
 resource "aws_eks_node_group" "primary" {
-  cluster_name    = aws_eks_cluster.main.name
+  count           = var.enable_eks ? 1 : 0
+  cluster_name    = aws_eks_cluster.main[0].name
   node_group_name = "cloudvault-core-workers"
-  node_role_arn   = aws_iam_role.eks_nodes.arn
+  node_role_arn   = aws_iam_role.eks_nodes[0].arn
   subnet_ids      = aws_subnet.private[*].id
   instance_types  = var.eks_node_instance_types
 

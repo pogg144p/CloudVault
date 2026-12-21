@@ -177,7 +177,9 @@ class FileService:
         user: User,
         req: PresignedUploadRequest,
     ) -> PresignedUrlResponse:
-        """Issue pre-signed direct PUT URL for cloud storage (S3 / MinIO)."""
+        """Issue pre-signed direct PUT URL for cloud storage (AWS S3 / MinIO)."""
+        from app.core.config import settings
+
         if user.storage_used_bytes + req.size_bytes > user.storage_quota_bytes:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -189,6 +191,7 @@ class FileService:
 
         storage = get_storage_service()
         upload_url = storage.generate_presigned_upload_url(storage_key, expires_in=900)
+        is_direct_cloud = settings.STORAGE_BACKEND.lower() == "s3"
 
         return PresignedUrlResponse(
             upload_url=upload_url,
@@ -196,6 +199,7 @@ class FileService:
             method="PUT",
             expires_in_seconds=900,
             headers={"Content-Type": req.content_type},
+            direct_cloud=is_direct_cloud,
         )
 
     @staticmethod
@@ -204,7 +208,13 @@ class FileService:
         user: User,
         req: PresignedConfirmRequest,
     ) -> File:
-        """Register completed direct cloud upload and reconcile user quota."""
+        """Register completed direct cloud upload, auto-sort if requested, and reconcile user quota."""
+        if user.storage_used_bytes + req.size_bytes > user.storage_quota_bytes:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Storage quota exceeded. Remaining: {max(0, user.storage_quota_bytes - user.storage_used_bytes)} bytes.",
+            )
+
         storage = get_storage_service()
         if not await storage.file_exists(req.storage_key):
             raise HTTPException(
@@ -215,13 +225,34 @@ class FileService:
         clean_name = os.path.basename(req.filename)
         mime_type = req.mime_type or mimetypes.guess_type(clean_name)[0] or "application/octet-stream"
 
+        target_folder_id = req.folder_id
+        if req.auto_sort or target_folder_id == "auto":
+            target_cat = FileService.classify_filename_category(clean_name, mime_type)
+            cat_folder = await FileService.get_or_create_category_folder(db, user.id, target_cat)
+            target_folder_id = cat_folder.id
+        elif target_folder_id:
+            fol_stmt = select(Folder).where(
+                Folder.id == target_folder_id,
+                Folder.user_id == user.id,
+                Folder.is_deleted == False,
+            )
+            fol_res = await db.execute(fol_stmt)
+            if not fol_res.scalar_one_or_none():
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Target folder not found.",
+                )
+
+        checksum = req.checksum_sha256.lower() if req.checksum_sha256 else None
+
         db_file = File(
             user_id=user.id,
-            folder_id=req.folder_id,
+            folder_id=target_folder_id,
             name=clean_name,
             mime_type=mime_type,
             size_bytes=req.size_bytes,
             storage_key=req.storage_key,
+            checksum_sha256=checksum,
             current_version=1,
         )
         db.add(db_file)
@@ -232,6 +263,7 @@ class FileService:
             version_number=1,
             storage_key=req.storage_key,
             size_bytes=req.size_bytes,
+            checksum_sha256=checksum,
             uploaded_by=user.id,
         )
         db.add(version)
@@ -241,7 +273,7 @@ class FileService:
 
         activity = ActivityLog(
             user_id=user.id,
-            action="upload_file",
+            action="upload_file_direct_s3",
             entity_type="file",
             entity_name=clean_name,
             entity_id=db_file.id,
@@ -259,10 +291,19 @@ class FileService:
         file_id: str,
     ) -> PresignedDownloadResponse:
         """Generate secure temporary GET URL for direct cloud download."""
+        from app.core.config import settings
+
         file = await FileService.get_file(db, user_id, file_id)
         storage = get_storage_service()
-        download_url = storage.generate_presigned_download_url(file.storage_key, expires_in=900)
-        return PresignedDownloadResponse(download_url=download_url, expires_in_seconds=900)
+        is_direct_cloud = settings.STORAGE_BACKEND.lower() == "s3"
+        download_url = storage.generate_presigned_download_url(
+            file.storage_key, expires_in=900, filename=file.name
+        )
+        return PresignedDownloadResponse(
+            download_url=download_url,
+            expires_in_seconds=900,
+            direct_cloud=is_direct_cloud,
+        )
 
     @staticmethod
     async def get_file(db: AsyncSession, user_id: str, file_id: str) -> File:

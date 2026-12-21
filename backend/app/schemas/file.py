@@ -52,6 +52,7 @@ class PresignedUploadRequest(BaseModel):
     content_type: str = Field(default="application/octet-stream")
     size_bytes: int = Field(..., gt=0)
     folder_id: Optional[str] = None
+    auto_sort: bool = False
 
 
 class PresignedUrlResponse(BaseModel):
@@ -60,11 +61,13 @@ class PresignedUrlResponse(BaseModel):
     method: str = "PUT"
     expires_in_seconds: int = 900
     headers: dict = {}
+    direct_cloud: bool = True
 
 
 class PresignedDownloadResponse(BaseModel):
     download_url: str
     expires_in_seconds: int = 900
+    direct_cloud: bool = True
 
 
 class PresignedConfirmRequest(BaseModel):
@@ -73,3 +76,5 @@ class PresignedConfirmRequest(BaseModel):
     size_bytes: int = Field(..., gt=0)
     mime_type: Optional[str] = None
     folder_id: Optional[str] = None
+    checksum_sha256: Optional[str] = Field(None, min_length=64, max_length=64)
+    auto_sort: bool = False

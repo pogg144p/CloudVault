@@ -1,4 +1,4 @@
-# ─── S3 Object Storage with Lifecycle & Encryption ───
+# ─── S3 Object Storage (User Vault Files + Private Frontend Static Assets) ───
 
 resource "random_string" "bucket_suffix" {
   length  = 8
@@ -6,16 +6,16 @@ resource "random_string" "bucket_suffix" {
   upper   = false
 }
 
+# 1. Vault File Storage Bucket (Pre-signed Direct Uploads & Downloads)
 resource "aws_s3_bucket" "vault" {
-  bucket        = "cloudvault-${var.environment}-${random_string.bucket_suffix.result}"
-  force_destroy = var.environment == "dev" ? true : false
+  bucket        = "cloudvault-vault-${var.environment}-${random_string.bucket_suffix.result}"
+  force_destroy = true
 
   tags = {
-    Name = "cloudvault-storage-${var.environment}"
+    Name = "cloudvault-vault-${var.environment}"
   }
 }
 
-# Enforce Bucket Versioning
 resource "aws_s3_bucket_versioning" "vault_versioning" {
   bucket = aws_s3_bucket.vault.id
   versioning_configuration {
@@ -23,7 +23,6 @@ resource "aws_s3_bucket_versioning" "vault_versioning" {
   }
 }
 
-# Server-Side Encryption (AES256)
 resource "aws_s3_bucket_server_side_encryption_configuration" "vault_encryption" {
   bucket = aws_s3_bucket.vault.id
 
@@ -34,7 +33,6 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "vault_encryption"
   }
 }
 
-# Block all Public Access (access is only via Pre-Signed URLs and IAM)
 resource "aws_s3_bucket_public_access_block" "vault_block_public" {
   bucket = aws_s3_bucket.vault.id
 
@@ -44,26 +42,31 @@ resource "aws_s3_bucket_public_access_block" "vault_block_public" {
   restrict_public_buckets = true
 }
 
-# CORS policy for direct frontend uploads
 resource "aws_s3_bucket_cors_configuration" "vault_cors" {
   bucket = aws_s3_bucket.vault.id
 
   cors_rule {
     allowed_headers = ["*"]
     allowed_methods = ["GET", "PUT", "POST", "HEAD"]
-    allowed_origins = ["https://*", "http://localhost:*"]
+    allowed_origins = [
+      "https://${aws_cloudfront_distribution.app.domain_name}",
+      "http://localhost:5173",
+      "http://127.0.0.1:5173",
+      "http://localhost:80",
+    ]
     expose_headers  = ["ETag", "x-amz-request-id"]
     max_age_seconds = 3600
   }
 }
 
-# FinOps Automated Storage Lifecycle Tiering (Standard -> IA -> Glacier)
 resource "aws_s3_bucket_lifecycle_configuration" "vault_lifecycle" {
   bucket = aws_s3_bucket.vault.id
 
   rule {
     id     = "archive-cold-files"
     status = "Enabled"
+
+    filter {}
 
     transition {
       days          = 30
@@ -79,4 +82,57 @@ resource "aws_s3_bucket_lifecycle_configuration" "vault_lifecycle" {
       noncurrent_days = 60
     }
   }
+}
+
+# 2. Frontend React SPA Static Assets Bucket (Served privately via CloudFront OAC)
+resource "aws_s3_bucket" "frontend" {
+  bucket        = "cloudvault-web-${var.environment}-${random_string.bucket_suffix.result}"
+  force_destroy = true
+
+  tags = {
+    Name = "cloudvault-frontend-${var.environment}"
+  }
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "frontend_encryption" {
+  bucket = aws_s3_bucket.frontend.id
+
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm = "AES256"
+    }
+  }
+}
+
+resource "aws_s3_bucket_public_access_block" "frontend_block_public" {
+  bucket = aws_s3_bucket.frontend.id
+
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_policy" "frontend_oac_policy" {
+  bucket = aws_s3_bucket.frontend.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid    = "AllowCloudFrontServicePrincipalReadOnly"
+        Effect = "Allow"
+        Principal = {
+          Service = "cloudfront.amazonaws.com"
+        }
+        Action   = "s3:GetObject"
+        Resource = "${aws_s3_bucket.frontend.arn}/*"
+        Condition = {
+          StringEquals = {
+            "AWS:SourceArn" = aws_cloudfront_distribution.app.arn
+          }
+        }
+      }
+    ]
+  })
 }

@@ -276,14 +276,14 @@ def _sync_http_probe(target_url: str, timeout: float = 12.0) -> Dict[str, Any]:
             latency_ms = round((time.time() - t0) * 1000, 2)
             code = response.getcode()
             headers = dict(response.headers)
-            is_cold_start = latency_ms > 8000.0  # Cold start on Render free tier takes >8s
+            is_cold_start = latency_ms > 8000.0
             return {
                 "status": "healthy" if code < 400 else "degraded",
                 "status_code": code,
                 "latency_ms": latency_ms,
                 "is_ssl": is_ssl,
                 "is_cold_start": is_cold_start,
-                "server": headers.get("server", "Render / Cloud"),
+                "server": headers.get("server", "AWS CloudFront / Cloud"),
                 "error": None,
                 "timestamp": time.time(),
             }
@@ -310,7 +310,7 @@ def _sync_http_probe(target_url: str, timeout: float = 12.0) -> Dict[str, Any]:
             "is_ssl": is_ssl,
             "is_cold_start": is_sleeping,
             "server": "unknown",
-            "error": "Render instance may be sleeping (cold start). Try longer probe." if is_sleeping else err_str,
+            "error": "Target instance timed out or is warming up. Try a longer probe timeout." if is_sleeping else err_str,
             "timestamp": time.time(),
         }
 
@@ -318,7 +318,7 @@ def _sync_http_probe(target_url: str, timeout: float = 12.0) -> Dict[str, Any]:
 @router.post("/probe", response_model=Dict[str, Any])
 async def probe_single_url(req: ProbeRequest) -> Dict[str, Any]:
     """
-    Probe any live web target (e.g., Render Cloud production URL or custom URL).
+    Probe any live web target (e.g., AWS CloudFront / EC2 production URL or custom URL).
     Returns real-time latency, HTTP status code, SSL state, and cold-start detection.
     """
     clean_url = req.url.strip()
@@ -334,29 +334,40 @@ async def probe_single_url(req: ProbeRequest) -> Dict[str, Any]:
 async def monitor_fleet_targets() -> List[TargetProbeResult]:
     """
     Simultaneously probes the full CloudVault fleet:
-    1. Render Production Backend API
-    2. Render Production Frontend Web SPA
+    1. AWS Cloud Production Backend API (if configured via CLOUD_BACKEND_URL or FRONTEND_URL)
+    2. AWS Cloud Production Frontend Web SPA (if configured via FRONTEND_URL)
     3. Localhost FastAPI Backend
     4. Localhost React Frontend
     5. Localhost MinIO S3 Console
     6. Localhost Prometheus
     7. Localhost Grafana
     """
-    targets = [
-        {
-            "id": "render-backend",
-            "name": "CloudVault API (Render Cloud)",
-            "url": "https://cloudvault-backend-cazy.onrender.com/health",
-            "environment": "cloud",
-            "timeout": 15.0,
-        },
-        {
-            "id": "render-frontend",
-            "name": "CloudVault Web App (Render Cloud)",
-            "url": "https://cloudvault-frontend-z0wb.onrender.com",
-            "environment": "cloud",
-            "timeout": 15.0,
-        },
+    targets = []
+    backend_public_url = (settings.CLOUD_BACKEND_URL or settings.FRONTEND_URL or "").strip().rstrip("/")
+    frontend_public_url = (settings.FRONTEND_URL or "").strip().rstrip("/")
+
+    if backend_public_url:
+        targets.append(
+            {
+                "id": "aws-backend",
+                "name": "CloudVault API (AWS Cloud)",
+                "url": f"{backend_public_url}/health",
+                "environment": "cloud",
+                "timeout": 10.0,
+            }
+        )
+    if frontend_public_url:
+        targets.append(
+            {
+                "id": "aws-frontend",
+                "name": "CloudVault Web App (AWS CloudFront)",
+                "url": frontend_public_url,
+                "environment": "cloud",
+                "timeout": 10.0,
+            }
+        )
+
+    targets.extend([
         {
             "id": "local-backend",
             "name": "Localhost FastAPI Backend",
@@ -392,7 +403,7 @@ async def monitor_fleet_targets() -> List[TargetProbeResult]:
             "environment": "local",
             "timeout": 3.0,
         },
-    ]
+    ])
 
     async def probe_wrapper(t: Dict[str, Any]) -> TargetProbeResult:
         res = await asyncio.to_thread(_sync_http_probe, t["url"], t["timeout"])

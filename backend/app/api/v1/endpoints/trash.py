@@ -5,6 +5,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api import deps
 from app.core.database import get_db
 from app.models.user import User
+from app.schemas.file import FileResponse
+from app.schemas.folder import FolderResponse
 from app.schemas.trash import PurgeRequest, RestoreRequest, TrashListResponse
 from app.services.trash_service import TrashService
 
@@ -29,10 +31,16 @@ async def restore_item(
     """Restore a deleted file or folder back to active storage."""
     if req.item_type == "folder":
         folder = await TrashService.restore_folder(db, current_user, req.item_id)
-        return {"message": f"Folder '{folder.name}' restored successfully.", "item": folder}
+        return {
+            "message": f"Folder '{folder.name}' restored successfully.",
+            "item": FolderResponse.model_validate(folder),
+        }
     else:
         file = await TrashService.restore_file(db, current_user, req.item_id)
-        return {"message": f"File '{file.name}' restored successfully.", "item": file}
+        return {
+            "message": f"File '{file.name}' restored successfully.",
+            "item": FileResponse.model_validate(file),
+        }
 
 
 @router.delete("/purge")

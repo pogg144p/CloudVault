@@ -1,7 +1,7 @@
 import axios from 'axios';
 
-// In production (Render static site), VITE_API_BASE_URL points to the backend service URL.
-// In local dev, we use the Vite proxy so relative '/api/v1' works fine.
+// In production (AWS CloudFront / Nginx reverse proxy), relative '/api/v1' works natively over HTTPS same-origin.
+// If deploying backend on a separate host, set VITE_API_BASE_URL at build time.
 const rawBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
 const BASE_URL = rawBase
   ? rawBase.endsWith('/api/v1')

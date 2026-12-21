@@ -9,6 +9,7 @@ import { TrashView } from './components/files/TrashView';
 import { CategoryView } from './components/files/CategoryView';
 import { SystemHealthView } from './components/system/SystemHealthView';
 import { SecurityView } from './components/security/SecurityView';
+import { AWSCloudView } from './components/cloud/AWSCloudView';
 import { GlobalSearchModal } from './components/files/GlobalSearchModal';
 import { FilePreviewModal } from './components/files/FilePreviewModal';
 import { FileItem } from './types';
@@ -180,6 +181,8 @@ export const App: React.FC = () => {
         return 'System Health & DevOps Telemetry';
       case 'security':
         return 'Cloud Networking & Security Center';
+      case 'cloud_ops':
+        return 'AWS Cloud Control Plane';
       default:
         return 'CloudVault';
     }
@@ -238,6 +241,8 @@ export const App: React.FC = () => {
             <SystemHealthView />
           ) : currentTab === 'security' ? (
             <SecurityView />
+          ) : currentTab === 'cloud_ops' ? (
+            <AWSCloudView />
           ) : (
             <div className="bg-white rounded-3xl p-12 border border-slate-100 text-center max-w-xl mx-auto mt-12">
               <h2 className="text-xl font-bold text-slate-800 capitalize mb-2">
