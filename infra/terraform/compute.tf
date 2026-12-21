@@ -162,37 +162,37 @@ resource "aws_instance" "backend" {
     encrypted   = true
   }
 
-  user_data = base64encode(<<-EOF
-    #!/bin/bash
-    set -euxo pipefail
+  user_data = base64encode(<<EOF
+#!/bin/bash
+set -euxo pipefail
 
-    # Configure 2GB swap so 1GB Free-Tier instances build Docker images smoothly
-    if [ ! -f /swapfile ]; then
-      fallocate -l 2G /swapfile
-      chmod 600 /swapfile
-      mkswap /swapfile
-      swapon /swapfile
-      echo '/swapfile none swap sw 0 0' >> /etc/fstab
-    fi
+# Configure 2GB swap so 1GB Free-Tier instances build Docker images smoothly
+if [ ! -f /swapfile ]; then
+  fallocate -l 2G /swapfile
+  chmod 600 /swapfile
+  mkswap /swapfile
+  swapon /swapfile
+  echo '/swapfile none swap sw 0 0' >> /etc/fstab
+fi
 
-    dnf update -y
-    dnf install -y docker git
-    systemctl enable --now docker
+dnf update -y
+dnf install -y docker git
+systemctl enable --now docker
 
-    # Install Docker Compose v2 plugin
-    mkdir -p /usr/local/lib/docker/cli-plugins
-    curl -SL "https://github.com/docker/compose/releases/download/v2.27.0/docker-compose-linux-x86_64" \
-      -o /usr/local/lib/docker/cli-plugins/docker-compose
-    chmod +x /usr/local/lib/docker/cli-plugins/docker-compose
+# Install Docker Compose v2 plugin
+mkdir -p /usr/local/lib/docker/cli-plugins
+curl -SL "https://github.com/docker/compose/releases/download/v2.27.0/docker-compose-linux-x86_64" \
+  -o /usr/local/lib/docker/cli-plugins/docker-compose
+chmod +x /usr/local/lib/docker/cli-plugins/docker-compose
 
-    mkdir -p /opt/cloudvault
-    git clone "${var.github_repo_url}" /opt/cloudvault || (cd /opt/cloudvault && git pull origin main)
-    cd /opt/cloudvault
+mkdir -p /opt/cloudvault
+git clone "${var.github_repo_url}" /opt/cloudvault || (cd /opt/cloudvault && git pull origin main)
+cd /opt/cloudvault
 
-    IMDS_TOKEN=$(curl -s -X PUT "http://169.254.169.254/latest/api/token" -H "X-aws-ec2-metadata-token-ttl-seconds: 60" || true)
-    INSTANCE_ID=$(curl -s -H "X-aws-ec2-metadata-token: $IMDS_TOKEN" http://169.254.169.254/latest/meta-data/instance-id || true)
+IMDS_TOKEN=$(curl -s -X PUT "http://169.254.169.254/latest/api/token" -H "X-aws-ec2-metadata-token-ttl-seconds: 60" || true)
+INSTANCE_ID=$(curl -s -H "X-aws-ec2-metadata-token: $IMDS_TOKEN" http://169.254.169.254/latest/meta-data/instance-id || true)
 
-    cat <<ENVEOF > /opt/cloudvault/.env.aws
+cat <<ENVEOF > /opt/cloudvault/.env.aws
 ENVIRONMENT=production
 SECRET_KEY=${random_password.jwt_secret.result}
 DATABASE_URL=postgresql+asyncpg://${var.db_username}:${random_password.db_password.result}@${aws_db_instance.postgres.endpoint}/${var.db_name}
@@ -210,8 +210,8 @@ AWS_RDS_IDENTIFIER=${aws_db_instance.postgres.identifier}
 AWS_EC2_INSTANCE_ID=$INSTANCE_ID
 ENVEOF
 
-    docker compose -f docker-compose.aws.yml --env-file /opt/cloudvault/.env.aws up -d --build
-  EOF
+docker compose -f docker-compose.aws.yml --env-file /opt/cloudvault/.env.aws up -d --build
+EOF
   )
 
   depends_on = [aws_db_instance.postgres]

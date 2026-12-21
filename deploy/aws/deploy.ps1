@@ -20,8 +20,9 @@ Write-Host "EC2 Instance ID   : $Ec2Id"
 # 2. Build Frontend SPA (uses relative /api/v1 behind unified CloudFront)
 Push-Location (Join-Path $RepoRoot "frontend")
 $env:VITE_API_BASE_URL = ""
-npm ci
-npm run build
+$NpmBin = if (Get-Command npm.cmd -ErrorAction SilentlyContinue) { "npm.cmd" } else { "npm" }
+& $NpmBin ci
+& $NpmBin run build
 Pop-Location
 
 # 3. Sync built SPA to private S3 Frontend bucket

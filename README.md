@@ -13,9 +13,9 @@
 [![Grafana](https://img.shields.io/badge/Grafana-SRE_Dashboards-F46800?logo=grafana&logoColor=white)](https://grafana.com)
 
 **Architect & Owner:** Aakashdeep Dhall (`aakashdeep14122004@gmail.com`)  
-**Live Production Frontend:** [https://cloudvault-frontend-z0wb.onrender.com](https://cloudvault-frontend-z0wb.onrender.com)  
-**Live Production Backend API:** [https://cloudvault-backend-cazy.onrender.com](https://cloudvault-backend-cazy.onrender.com)  
-**Interactive API Documentation:** [https://cloudvault-backend-cazy.onrender.com/docs](https://cloudvault-backend-cazy.onrender.com/docs)
+**Live Production Web App (AWS CloudFront CDN):** [https://dq4f1j2zq9ncf.cloudfront.net](https://dq4f1j2zq9ncf.cloudfront.net)  
+**Live Production Backend Health:** [https://dq4f1j2zq9ncf.cloudfront.net/health](https://dq4f1j2zq9ncf.cloudfront.net/health)  
+**Interactive API Documentation (Swagger):** [https://dq4f1j2zq9ncf.cloudfront.net/api/v1/docs](https://dq4f1j2zq9ncf.cloudfront.net/api/v1/docs)
 
 </div>
 
@@ -23,16 +23,16 @@
 
 ## 📖 Overview
 
-**CloudVault** is a production-grade, security-hardened cloud file storage and DevSecOps platform inspired by Google Drive and enterprise S3 file management systems. 
+**CloudVault** is a production-grade, security-hardened cloud file storage and DevSecOps platform deployed on **Amazon Web Services (AWS)** using Terraform Infrastructure as Code. 
 
-Unlike conventional toy file-upload projects, CloudVault was engineered to solve real enterprise infrastructure and distributed systems challenges:
-* **Zero Backend I/O Bottleneck:** High-throughput streaming via AWS Signature v4 **Pre-signed S3 URLs** directly from client to cloud edge storage.
-* **Active Cloud Security & WAF:** Integrated **Web Application Firewall (WAF)** with CIDR subnet blocking, regional Geo-Fencing, and an anti-DDoS **Token-Bucket Rate Limiter**.
-* **Intelligent Auto-Sorter:** Automatic classification and routing of mixed batch uploads into designated category folders (`/Images/`, `/Videos/`, `/Documents/`, `/Music/`) with real-time category mismatch guard enforcement.
-* **Cryptographic Data Integrity:** Real-time in-flight **SHA-256 digest computation** and an interactive on-demand **Integrity Inspector** to verify raw storage bytes against bit rot and tampering.
-* **Hardened Dual-Token Auth:** **HttpOnly, Secure, SameSite=Lax** cookie-based JWT sessions with silent background auto-renewal and memory-hard **Argon2id** password hashing.
-* **Full-Spectrum Observability:** Multi-target **Prometheus & Grafana** metrics pipeline monitoring both local Docker microservices and remote cloud instances simultaneously.
-* **Cloud Infrastructure as Code:** Packaged with **Terraform AWS modules** (VPC, S3, RDS, EKS) and a production **Kubernetes Helm Chart** with Horizontal Pod Autoscaling (HPA).
+Unlike conventional toy file-upload projects, CloudVault is engineered as a cloud-native distributed application:
+* **Direct-to-S3 Pre-Signed Data Plane + Web Crypto SHA-256:** Browser-side SHA-256 digest computation (`crypto.subtle`) paired with AWS Signature v4 **Pre-signed S3 PUT/GET URLs** so files transfer directly between the client and S3 without bottlenecking backend EC2 compute.
+* **Serverless Event-Driven Pipeline (AWS Lambda):** Every `s3:ObjectCreated:*` event automatically triggers a Python 3.12 **AWS Lambda** processor that audits encryption (`SSE-S3 AES256`), tags objects, emits custom **CloudWatch** metrics, and dispatches **Amazon SNS** alerts on risky executables.
+* **S3 FinOps Storage Class Tiering:** Inspect live S3 object metadata, encryption headers, and object version history, and transition cold files between `STANDARD`, `STANDARD_IA`, and `GLACIER_IR` directly from the **AWS Cloud Ops** UI.
+* **Active Cloud Security & WAF:** Integrated **Web Application Firewall (WAF)** with CIDR subnet blocking, regional Geo-Fencing, and an anti-DDoS **Token-Bucket Rate Limiter**, plus EC2 ingress locked strictly to AWS CloudFront origin-facing prefix lists.
+* **Unified Edge CDN & Hardened Auth:** **Amazon CloudFront + Origin Access Control (OAC)** serves both the private S3 React SPA and the EC2 FastAPI API under one HTTPS origin, enabling native `HttpOnly; Secure; SameSite=Lax` JWT cookies and memory-hard **Argon2id** hashing.
+* **Full-Spectrum Observability (CloudWatch + Prometheus + Grafana):** Live **AWS CloudWatch** metrics & alarms (`EC2 CPU`, `RDS FreeStorage`, `S3 BucketSize`, `Lambda Invocations`), **Amazon SNS** email alerting, and multi-target **Prometheus & Grafana** dashboards.
+* **Cloud Infrastructure as Code:** Packaged with **Terraform AWS modules** (Free-Tier CloudFront/S3/EC2/RDS/Lambda/SNS/CloudWatch + optional EKS) and a production **Kubernetes Helm Chart**.
 
 ---
 
@@ -48,55 +48,57 @@ flowchart TD
         UserBrowser --- AutoSorter
     end
 
-    subgraph CDN_WAF["Cloud Edge & Security Middleware"]
-        RenderEdge["Render TLS 1.3 Termination (HTTPS)"]
+    subgraph CDN_WAF["AWS CloudFront Edge & Security Middleware"]
+        CloudFrontEdge["Amazon CloudFront CDN (TLS 1.3 + OAC)"]
         WAF_Middleware["CloudVault WAF & Security Engine\n(CIDR Subnet Matching, Token-Bucket Rate Limiter, Geo-Fencing)"]
     end
 
-    subgraph ComputeLayer["Backend Compute Engine (FastAPI Async)"]
+    subgraph ComputeLayer["Backend Compute Engine (EC2 + FastAPI Async)"]
         AuthRouter["/api/v1/auth (JWT, HttpOnly, Argon2)"]
         FilesRouter["/api/v1/files (Pre-signed S3 URLs & Streaming)"]
         FoldersRouter["/api/v1/folders (Materialized Path Hierarchy)"]
         SecurityRouter["/api/v1/security (WAF ACL, File Integrity)"]
-        AdminRouter["/api/v1/admin (User Roles, Superuser Gate)"]
+        CloudRouter["/api/v1/cloud (S3 Tiering, CloudWatch, SNS, Lambda)"]
         SystemRouter["/api/v1/system (Fleet Probes, Telemetry)"]
     end
 
-    subgraph Persistence["Persistence & Distributed State"]
-        PostgresDB[(PostgreSQL Database\nUsers, Folders, Files, Audit Log)]
+    subgraph Persistence["AWS Persistence & Serverless Event Pipeline"]
+        PostgresDB[(Amazon RDS PostgreSQL\nUsers, Folders, Files, Audit Log)]
         RedisCache[(Redis Cache\nSession tokens & Distributed Locks)]
-        S3Storage[(S3 Storage Provider\nSupabase S3 / AWS S3 / Cloudflare R2)]
-        LocalStorage[(Local POSIX Storage\nFallback / Dev Environment)]
+        S3Storage[(Amazon S3 Vault Bucket\nSSE-S3 AES256 + Versioning + Lifecycle)]
+        LambdaWorker["AWS Lambda S3 Processor\n(Auto-Audit, Tagging, SNS Alerts)"]
     end
 
     subgraph SRE_Stack["Observability & SRE Infrastructure"]
-        PrometheusServer["Prometheus Engine (:9090)\nScrapes Local + Render Metrics"]
+        CloudWatch["Amazon CloudWatch & SNS\nAlarms, Custom Metrics & Email Alerts"]
+        PrometheusServer["Prometheus Engine (:9090)\nScrapes Local + AWS Metrics"]
         GrafanaUI["Grafana Dashboard (:3001)\nThroughput, Latency (p95/p99), SLA Alerts"]
-        FleetProbe["System Health Multi-Target Fleet Probe"]
     end
 
     subgraph CI_CD["DevSecOps Quality Gate (GitHub Actions)"]
         CI_Backend["Stage 1: Pytest & Syntax Compile"]
         CI_Frontend["Stage 2: TypeScript & Vite Build"]
         CI_IaC["Stage 3: Terraform & Helm Linter"]
-        CI_Trivy["Stage 4: Trivy Container Vulnerability Scan"]
+        CI_Deploy["Stage 4: S3 Sync, SSM Deploy & CloudFront Invalidation"]
     end
 
-    UserBrowser -->|HTTPS Request| RenderEdge
-    RenderEdge --> WAF_Middleware
+    UserBrowser -->|HTTPS Request| CloudFrontEdge
+    CloudFrontEdge -->|Private S3 OAC| UserBrowser
+    CloudFrontEdge --> WAF_Middleware
     WAF_Middleware -->|Allowed Traffic| ComputeLayer
     WAF_Middleware -->|Blocked CIDR / Rate Exceeded| UserBrowser
 
     FilesRouter -->|Metadata / Quota Check| PostgresDB
-    FilesRouter -->|Pre-signed PUT / Stream| S3Storage
-    FilesRouter -->|Local Storage Mode| LocalStorage
+    FilesRouter -->|Pre-signed PUT / GET| S3Storage
+    S3Storage -->|s3:ObjectCreated| LambdaWorker
+    LambdaWorker -->|Metrics & Alerts| CloudWatch
+    CloudRouter -->|Tiering / Alarms / Invalidate| S3Storage & CloudWatch & CloudFrontEdge
     AuthRouter -->|Store User / Verify Hash| PostgresDB
     SecurityRouter -->|SHA-256 Binary Scan| S3Storage
 
     PrometheusServer -->|Pull /metrics| ComputeLayer
     GrafanaUI --> PrometheusServer
-    FleetProbe -->|Live Probe| RenderEdge
-    CI_Backend & CI_Frontend & CI_IaC & CI_Trivy -->|Merge to Main| RenderEdge
+    CI_Backend & CI_Frontend & CI_IaC & CI_Deploy -->|Merge to Main| CloudFrontEdge
 ```
 
 ---
@@ -161,15 +163,16 @@ flowchart TD
 | :--- | :--- | :--- |
 | **Frontend** | React 18, TypeScript, Vite, Tailwind CSS | High-performance SPA with modern styling & strict typing |
 | **Backend** | Python 3.11, FastAPI, Pydantic v2, Starlette | Async REST API engine with microsecond validation |
-| **Database** | PostgreSQL, asyncpg, SQLAlchemy 2.0 | Async relational persistence & materialized path trees |
+| **Database** | Amazon RDS PostgreSQL 16, asyncpg, SQLAlchemy 2.0 | Async relational persistence & materialized path trees |
 | **Caching** | Redis 7 | High-speed cache, session state & rate limiting |
-| **Cloud Storage** | S3 API (Supabase Storage / AWS S3 / Cloudflare R2) | Distributed object storage with Pre-signed URLs |
-| **Security** | Argon2id, PyJWT, Custom WAF Middleware | Memory-hard password hashing, HttpOnly cookies, CIDR WAF |
-| **Containers** | Docker, Docker Compose | 6-service isolated local development cluster |
+| **Cloud Storage** | Amazon S3 (SSE-S3 AES256, Versioning, Lifecycle) | Direct Pre-signed PUT/GET & FinOps IA/Glacier tiering |
+| **Serverless & Edge** | AWS Lambda, Amazon CloudFront (OAC), Amazon SNS | S3 event auditing, HTTPS edge CDN & security alert emails |
+| **Security** | Argon2id, PyJWT, Custom WAF Middleware, Web Crypto | Memory-hard hashing, HttpOnly cookies, browser SHA-256 |
+| **Containers** | Docker, Docker Compose | Isolated local & EC2 production runtime stacks |
 | **Orchestration**| Kubernetes, Helm Charts | Declarative deployments, Services, Ingress, and HPA autoscaling |
-| **IaC** | Terraform (AWS Provider) | Modular infrastructure for VPC, S3, RDS, and EKS |
-| **Monitoring** | Prometheus, Grafana | Pull-based telemetry, histograms, SLA alerts & dashboards |
-| **CI/CD** | GitHub Actions, Trivy | 4-stage DevSecOps pipeline with container vulnerability scans |
+| **IaC** | Terraform (AWS Provider) | Free-Tier CloudFront/S3/EC2/RDS/Lambda/SNS + optional EKS |
+| **Monitoring** | Amazon CloudWatch, Prometheus, Grafana | CloudWatch Alarms, pull-based histograms & SLA dashboards |
+| **CI/CD** | GitHub Actions, Trivy, AWS SSM | Automated testing, Trivy scans & zero-SSH SSM deployment |
 
 ---
 
